@@ -47,7 +47,7 @@
         if (!e || e.type !== "MESSAGE_DELETE") return;
         const msg = Messages.getMessage(e.channelId, e.id);
         // رسائلك أنت والرسائل المخفية تنحذف عادي
-        if (!msg || (msg.flags & 64) || msg.author?.id === Users.getCurrentUser()?.id) return;
+        if (!msg || (msg.flags & 64)) return;
         args[0] = {
           type: "MESSAGE_EDIT_FAILED_AUTOMOD",
           messageData: { type: 1, message: { channelId: e.channelId, messageId: e.id } },
