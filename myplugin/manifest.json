@@ -1,0 +1,7 @@
+{
+  "name": "DYAR Tools",
+  "description": "إضافتي الخاصة",
+  "authors": [{ "name": "DYAR" }],
+  "main": "index.js",
+  "hash": "6dc94adc89ad9aac4773a3ff002d513719f37ddeabad101b4ed53aba4ace01dc"
+}
