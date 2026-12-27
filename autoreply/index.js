@@ -1,10 +1,8 @@
 (() => {
   const { registerCommand } = vendetta.commands;
   const store = vendetta.plugin.storage;
-  const PREFIX = "🤖 رد تلقائي: ";
-  const GAP = 30000;            // أقل وقت بين ردين لنفس الشخص
-  const LIMIT = 5;              // أقصى ردود لكل شخص في التشغيلة
-  const PAUSE = 10 * 60000;     // إذا رديت بنفسك يوقف عن هالمحادثة
+  const PREFIX = "🤖 جمناي: ";
+  const WAIT = 3000;             // ينتظر شوي ويجمع الرسائل المتتالية
   let active = false;
   const state = {};
   const cleanups = [];
@@ -12,15 +10,15 @@
   const get = (args, n) => String((args.find((a) => a.name === n) || {}).value || "").trim();
   const toast = (t) => vendetta.ui.toasts.showToast(t);
 
-  async function ask(text) {
+  async function ask(contents) {
     let error;
     for (const model of ["gemini-flash-lite-latest", "gemini-flash-latest"]) {
-      try { return await askModel(model, text); } catch (err) { error = err; }
+      try { return await askModel(model, contents); } catch (err) { error = err; }
     }
     throw error;
   }
 
-  async function askModel(model, text) {
+  async function askModel(model, contents) {
     const res = await fetch(
       "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent",
       {
@@ -28,10 +26,11 @@
         headers: { "Content-Type": "application/json", "x-goog-api-key": store.key },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text:
-            "أنت رد تلقائي لشخص مشغول في ديسكورد. رد بجملة أو جملتين بلهجة المرسل. " +
-            "لا تدّعي أنك صاحب الحساب، ولا تعطِ وعود أو مواعيد أو معلومات شخصية. " +
+            "أنت جمناي، ذكاء اصطناعي يسولف في ديسكورد بدال صاحب الحساب. رد على كلام المرسل نفسه وكمل السالفة " +
+            "بلهجته وبخفة دم، بجملة أو جملتين. لا تقل إن صاحب الحساب مشغول أو غير موجود إلا إذا سألك عنه. " +
+            "أنت لست صاحب الحساب، فلا تدّعي أنك هو أو أنك إنسان، ولا تعطِ وعود أو مواعيد أو معلومات شخصية. " +
             (store.note ? "ملاحظة من صاحب الحساب: " + store.note : "") }] },
-          contents: [{ role: "user", parts: [{ text }] }],
+          contents,
         }),
       }
     );
@@ -47,31 +46,27 @@
     const { findByStoreName, findByProps } = vendetta.metro;
     const channelId = e.channelId || m.channel_id;
     if (findByStoreName("ChannelStore").getChannel(channelId)?.type !== 1) return; // الخاص فقط
-    const s = state[channelId] || (state[channelId] = { last: 0, count: 0, until: 0, busy: false });
     const me = findByStoreName("UserStore").getCurrentUser()?.id;
-    if (m.author.id === me) {
-      if (!String(m.content).startsWith(PREFIX)) s.until = Date.now() + PAUSE;
-      return;
-    }
-    if (m.author.bot) return;
-    if (!m.content) return void toast("وصلت رسالة بدون نص");
-    const now = Date.now();
-    const why = s.busy ? "لسه أجهز الرد" : now < s.until ? "ساكت لأنك كتبت قبل شوي"
-      : now - s.last < GAP ? "توني رديت" : s.count >= LIMIT ? "وصلت الحد" : "";
-    if (why) return void toast("ما رديت: " + why);
-    toast("وصلت رسالة، أسأل جمناي...");
+    // يتجاهل رسائلك، والبوتات، وردود جمناي عند الطرف الثاني (عشان ما يردون على بعض للأبد)
+    if (m.author.id === me || m.author.bot || !m.content || String(m.content).startsWith(PREFIX)) return;
+
+    const s = state[channelId] || (state[channelId] = { history: [], busy: false, pending: false });
+    s.history.push({ role: "user", parts: [{ text: m.content }] });
+    s.history.splice(0, s.history.length - 12);
+    s.pending = true;
+    if (s.busy) return;
     s.busy = true;
     try {
-      const reply = await ask(m.content);
-      if (!reply) toast("جمناي رجع رد فاضي");
-      if (reply && active && Date.now() >= s.until) {
+      while (active && s.pending) {
+        await new Promise((done) => setTimeout(done, WAIT));
+        s.pending = false;
+        const reply = await ask(s.history.slice());
+        if (!reply || !active) continue;
         findByProps("sendMessage", "receiveMessage").sendMessage(channelId, {
           content: (PREFIX + reply).slice(0, 1900),
           tts: false, invalidEmojis: [], validNonShortcutEmojis: [],
         });
-        s.last = Date.now();
-        s.count++;
-        toast("انرسل الرد ✅");
+        s.history.push({ role: "model", parts: [{ text: reply }] });
       }
     } catch (err) {
       toast("خطأ جمناي: " + String(err.message || err).slice(0, 120));
@@ -101,7 +96,7 @@
 
       cleanups.push(command("فحص", "يفحص المفتاح وجمناي", [], () => { (async () => {
         if (!store.key) return void toast("ما فيه مفتاح");
-        try { toast("جمناي شغال: " + (await ask("قل: تمام")).slice(0, 60)); }
+        try { toast("جمناي شغال: " + (await ask([{ role: "user", parts: [{ text: "قل: تمام" }] }])).slice(0, 60)); }
         catch (err) { toast("خطأ جمناي: " + String(err.message || err).slice(0, 120)); }
       })(); }));
 
