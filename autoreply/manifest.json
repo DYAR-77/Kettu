@@ -1,0 +1,7 @@
+{
+  "name": "DYAR AutoReply",
+  "description": "رد تلقائي بجمناي على الخاص",
+  "authors": [{ "name": "DYAR" }],
+  "main": "index.js",
+  "hash": "a23c3ab487dd9749d0b9e7935147d4c9498d06cd6eb6597dda29d488fe196e4f"
+}
