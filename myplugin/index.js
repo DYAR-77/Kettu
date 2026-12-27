@@ -39,19 +39,21 @@
     onLoad() {
       const { FluxDispatcher } = vendetta.metro.common;
       const Messages = vendetta.metro.findByStoreName("MessageStore");
-      const Users = vendetta.metro.findByStoreName("UserStore");
 
-      // الرسالة المحذوفة تبقى وتحتها تنبيه أحمر
+      // الرسالة المحذوفة تبقى ويتعلم عليها
+      const MARK = "🗑️ *انحذفت*";
       unpatch = vendetta.patcher.before("dispatch", FluxDispatcher, (args) => {
         const e = args[0];
         if (!e || e.type !== "MESSAGE_DELETE") return;
-        const msg = Messages.getMessage(e.channelId, e.id);
-        // رسائلك أنت والرسائل المخفية تنحذف عادي
-        if (!msg || (msg.flags & 64)) return;
+        const channelId = e.channelId, id = e.id;
+        const msg = Messages.getMessage(channelId, id);
+        if (!msg) return void vendetta.ui.toasts.showToast("انحذفت رسالة ما كانت محملة عندك");
+        if ((msg.flags & 64) || String(msg.content).includes(MARK)) return;
+        const text = msg.content || "(صورة أو ملف)";
+        vendetta.ui.toasts.showToast("🗑️ " + (msg.author?.username || "") + ": " + text.slice(0, 100));
         args[0] = {
-          type: "MESSAGE_EDIT_FAILED_AUTOMOD",
-          messageData: { type: 1, message: { channelId: e.channelId, messageId: e.id } },
-          errorResponseBody: { code: 200000, message: "🗑️ هذي الرسالة انحذفت" },
+          type: "MESSAGE_UPDATE",
+          message: { id, channel_id: channelId, guild_id: e.guildId, content: text + "\n" + MARK },
         };
         return args;
       });
