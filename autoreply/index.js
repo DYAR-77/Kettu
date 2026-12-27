@@ -13,8 +13,16 @@
   const toast = (t) => vendetta.ui.toasts.showToast(t);
 
   async function ask(text) {
+    let error;
+    for (const model of ["gemini-flash-lite-latest", "gemini-flash-latest"]) {
+      try { return await askModel(model, text); } catch (err) { error = err; }
+    }
+    throw error;
+  }
+
+  async function askModel(model, text) {
     const res = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent",
+      "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent",
       {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": store.key },
@@ -45,12 +53,17 @@
       if (!String(m.content).startsWith(PREFIX)) s.until = Date.now() + PAUSE;
       return;
     }
-    if (m.author.bot || !m.content) return;
+    if (m.author.bot) return;
+    if (!m.content) return void toast("وصلت رسالة بدون نص");
     const now = Date.now();
-    if (s.busy || now < s.until || now - s.last < GAP || s.count >= LIMIT) return;
+    const why = s.busy ? "لسه أجهز الرد" : now < s.until ? "ساكت لأنك كتبت قبل شوي"
+      : now - s.last < GAP ? "توني رديت" : s.count >= LIMIT ? "وصلت الحد" : "";
+    if (why) return void toast("ما رديت: " + why);
+    toast("وصلت رسالة، أسأل جمناي...");
     s.busy = true;
     try {
       const reply = await ask(m.content);
+      if (!reply) toast("جمناي رجع رد فاضي");
       if (reply && active && Date.now() >= s.until) {
         findByProps("sendMessage", "receiveMessage").sendMessage(channelId, {
           content: (PREFIX + reply).slice(0, 1900),
@@ -58,6 +71,7 @@
         });
         s.last = Date.now();
         s.count++;
+        toast("انرسل الرد ✅");
       }
     } catch (err) {
       toast("خطأ جمناي: " + String(err.message || err).slice(0, 120));
@@ -84,6 +98,12 @@
         store.key = get(args, "المفتاح");
         toast("انحفظ المفتاح");
       }));
+
+      cleanups.push(command("فحص", "يفحص المفتاح وجمناي", [], () => { (async () => {
+        if (!store.key) return void toast("ما فيه مفتاح");
+        try { toast("جمناي شغال: " + (await ask("قل: تمام")).slice(0, 60)); }
+        catch (err) { toast("خطأ جمناي: " + String(err.message || err).slice(0, 120)); }
+      })(); }));
 
       cleanups.push(command("ردود", "يشغل أو يطفي الرد التلقائي", [["ملاحظة", false]], (args) => {
         if (!store.key) return void toast("حط المفتاح أول: /مفتاح");
